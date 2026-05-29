@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ExpressLRS 開發踩坑與除錯歷程紀錄</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #34495e;
+            --success-color: #27ae60;
+            --warning-color: #f39c12;
+            --danger-color: #c0392b;
+            --info-color: #2980b9;
+            --bg-color: #f8f9fa;
+            --card-bg: #ffffff;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+            background-color: var(--bg-color);
+            color: #333;
+            line-height: 1.6;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: var(--card-bg);
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+
+        h1 {
+            color: var(--primary-color);
+            border-bottom: 3px solid var(--info-color);
+            padding-bottom: 10px;
+            margin-top: 0;
+            font-size: 28px;
+        }
+
+        .summary-box {
+            background-color: #eef2f7;
+            border-left: 5px solid var(--info-color);
+            padding: 15px 20px;
+            border-radius: 4px;
+            margin-bottom: 30px;
+            font-weight: 500;
+        }
+
+        .timeline {
+            position: relative;
+            margin-top: 20px;
+        }
+
+        .item {
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+            background: #fff;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .item:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 12px rgba(0,0,0,0.05);
+        }
+
+        .item-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+            gap: 10px;
+        }
+
+        .item-title {
+            font-size: 18px;
+            font-weight: bold;
+            color: var(--secondary-color);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .index-badge {
+            background: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+        }
+
+        .tags {
+            display: flex;
+            gap: 8px;
+        }
+
+        .tag {
+            font-size: 12px;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .tag-git { background-color: #e8f4fd; color: #1da1f2; }
+        .tag-rf { background-color: #ffeef0; color: #ea4aaa; }
+        .tag-hardware { background-color: #e6f9ff; color: #00a3e0; }
+        .tag-mcu { background-color: #efe6ff; color: #7f00ff; }
+        .tag-protocol { background-color: #fff3e6; color: #e67e22; }
+
+        .status {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-weight: bold;
+        }
+        .status-done { background-color: #d4edda; color: #155724; }
+        .status-delay { background-color: #fff3cd; color: #856404; font-weight: 800; }
+
+        .content-block {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            margin-top: 10px;
+        }
+
+        @media (max-width: 768px) {
+            .content-block { grid-template-columns: 1fr; }
+        }
+
+        .sub-box {
+            padding: 12px 15px;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        .problem {
+            background-color: #fdf2f2;
+            border-left: 4px solid var(--danger-color);
+        }
+
+        .solution {
+            background-color: #f4fbf7;
+            border-left: 4px solid var(--success-color);
+        }
+
+        .box-title {
+            font-weight: bold;
+            margin-bottom: 5px;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        .problem .box-title { color: var(--danger-color); }
+        .solution .box-title { color: var(--success-color); }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>ExpressLRS 開發專案：卡關與處理過程紀錄</h1>
+    
+    <div class="summary-box">
+        💡 <strong>自我叮嚀 / 現狀摘要：</strong><br>
+        本專案涉及韌體環境（ELRS）、射頻晶片更換、硬體驗證及單線半雙工通訊協定調校。目前多數硬體與環境坑位已順利填平，其中以 <strong>PB1 接腳異常</strong>與<strong>半雙工電位拉載</strong>耗時最久，需特別記錄以防再犯。
+    </div>
+
+    <div class="timeline">
+
+        <div class="item">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge">1</span>
+                    <span>ExpressLRS 原始碼版本混亂</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-git">Git / 韌體</span>
+                    <span class="status status-done">已解決</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    最早直接下載 ELRS 3.3.0 的 zip 壓縮版，在盲目修改了一堆設定與程式碼後環境改爛、宣告失敗，完全卡死。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    重頭來過！重新從 GitHub 執行 <code>git pull</code> 確保基底乾淨，再明確切換（<code>git checkout</code>）至 <strong>3.3.0 正式版 Tag</strong>，重構後終於迎來進展。
+                </div>
+            </div>
+        </div>
+
+        <div class="item">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge">2</span>
+                    <span>射頻晶片（RF）型號不支援</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-rf">晶片選型</span>
+                    <span class="status status-done">已解決</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    原規劃使用新型的 SX1262 晶片，但著手開發後發現 ExpressLRS 官方對此型號當時並無現成的支援架構。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    果斷調整策略，將射頻晶片改回 ExpressLRS 生態系支援度完整、成熟度高的 <strong>SX1276</strong>。
+                </div>
+            </div>
+        </div>
+
+        <div class="item">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge">3</span>
+                    <span>SX1262 手工焊接不良</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-hardware">硬體工藝</span>
+                    <span class="status status-done">已解決</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    (前期階段) 手工焊接 SX1262 晶片時密合度或引腳處理不佳，導致硬體層面連線有不可預期的問題。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    術業有專攻，直接改請經驗豐富的<strong>專家協助代工焊接</strong>，排除手工造成的虛焊、短路變因。
+                </div>
+            </div>
+        </div>
+
+        <div class="item">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge">4</span>
+                    <span>ESP32 開發板無法正常燒錄</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-mcu">核心板</span>
+                    <span class="status status-done">已解決</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    手邊原有的 ESP32 開發板因未知原因（可能序列晶片或佈線問題）無法成功進行 Flash 燒錄。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    尋求支援，借用了<strong>另外兩塊穩定的 ESP32 開發板</strong>進行交叉驗證與後續測試。
+                </div>
+            </div>
+        </div>
+
+        <div class="item" style="border-left: 4px solid var(--warning-color);">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge" style="background:var(--warning-color)">5</span>
+                    <span>NUCLEO_G0B1RE PB1 接腳異常</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-mcu">MCU Pinout</span>
+                    <span class="status status-delay">⚠️ 卡很久</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    主控板 NUCLEO-G0B1RE 的 <strong>PB1 接腳</strong>有問題，導致主控與 SX 射頻晶片的通訊訊號始終無法建立（卡關時間拉得很長）。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    經反覆排查後決定繞過壞腳，<strong>更換對應的 GPIO 腳位重新定義與走線</strong>，成功解決連線問題。
+                </div>
+            </div>
+        </div>
+
+        <div class="item" style="border-left: 4px solid var(--warning-color);">
+            <div class="item-header">
+                <div class="item-title">
+                    <span class="index-badge" style="background:var(--warning-color)">6</span>
+                    <span>單線半雙工電位導致 Menu 無法顯示</span>
+                </div>
+                <div class="tags">
+                    <span class="tag tag-protocol">訊號協定</span>
+                    <span class="status status-delay">⚠️ 卡很久</span>
+                </div>
+            </div>
+            <div class="content-block">
+                <div class="sub-box problem">
+                    <div class="box-title">❌ 狀況與卡關</div>
+                    因單線半雙工（Single-wire Half-Duplex）的高低電位切換邏輯有瑕疵，造成遙控器面板始終無法正常撈取並顯示 CRSF / LUA Menu 資訊。
+                </div>
+                <div class="sub-box solution">
+                    <div class="box-title">✅ 處置方式</div>
+                    採取硬手段，在該通訊腳位上<strong>強迫執行下拉電阻（PULLDOWN）</strong>以穩定訊號邊緣，成功逼出遙控器面板選單！
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+</body>
+</html>
